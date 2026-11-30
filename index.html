@@ -304,6 +304,15 @@ function sum(a){var t=0;for(var i=0;i<a.length;i++)t+=(+a[i].cents||0);return t;
 function earned(k){return sum(S.jobs.filter(function(j){return j.kid===k;}));}
 function paidOut(k){return sum(S.payouts.filter(function(j){return j.kid===k;}));}
 function balance(k){return Math.max(0,earned(k)-paidOut(k));}
+/* Money in a goal: the jobs that the parent put toward it. */
+function saved(g){return sum(S.jobs.filter(function(j){return j.goalId===g.id;}));}
+/* Money in no open goal. A goal holds its money until it is paid out or deleted. */
+function freeMoney(k){var held=0;S.goals.forEach(function(g){if(g.kid===k&&(g.status==='active'||(g.status==='won'&&!g.paid)))held+=saved(g);});return Math.max(0,balance(k)-held);}
+function goalChips(kid,sel,label){
+  var gs=kid?activeGoals(kid):[];if(!gs.length)return '';
+  function chip(v,t){return '<button class="chip" data-act="pick" data-group="to" data-val="'+esc(v)+'" aria-pressed="'+(v===sel)+'">'+esc(t)+'</button>';}
+  return '<span class="flabel">'+esc(label)+'</span><div class="chips">'+gs.map(function(g){return chip(g.id,g.title);}).join('')+chip('','No goal, just the bank')+'</div>';
+}
 function activeGoals(k){return S.goals.filter(function(g){return g.kid===k&&g.status==='active';}).sort(function(a,b){return (a.created||0)-(b.created||0);});}
 function trophies(k){return S.goals.filter(function(g){return g.kid===k&&g.status==='won';}).sort(function(a,b){return (b.wonTs||0)-(a.wonTs||0);});}
 function kidById(id){return S.kids.find(function(k){return k.id===id;})||null;}
@@ -616,7 +625,7 @@ function photoTag(r,alt,cls){var s=imgSrc(r);return s?'<img'+(cls?' class="'+cls
 
 function homeHTML(){
   var kids=sortedKids(),cards=kids.map(function(k){
-    var b=balance(k.id),goals=activeGoals(k.id).map(function(g){var p=g.cents>0?Math.min(1,b/g.cents):0;return '<span class="kc-goal"><span class="mini" data-scene="'+esc(g.theme)+'" data-p="'+p+'" data-mini="1"></span><span class="kc-gt"><b>'+esc(g.title)+'</b><span class="bar"><i style="width:'+Math.round(p*100)+'%"></i></span><small>'+(p>=1?'Goal reached. Tap to celebrate!':fmt(g.cents-b)+' to go')+'</small></span></span>';}).join('');
+    var b=balance(k.id),goals=activeGoals(k.id).map(function(g){var sv=saved(g),p=g.cents>0?Math.min(1,sv/g.cents):0;return '<span class="kc-goal"><span class="mini" data-scene="'+esc(g.theme)+'" data-p="'+p+'" data-mini="1"></span><span class="kc-gt"><b>'+esc(g.title)+'</b><span class="bar"><i style="width:'+Math.round(p*100)+'%"></i></span><small>'+(p>=1?'Goal reached. Tap to celebrate!':fmt(g.cents-sv)+' to go')+'</small></span></span>';}).join('');
     return '<button class="kidcard" data-act="open-kid" data-id="'+esc(k.id)+'" style="--kc:'+color(k)+'">'+
       '<span class="ava">'+esc(k.avatar||'🚀')+'</span><span class="kc-name">'+esc(k.name)+'</span><span class="kc-bal">'+fmt(b)+'</span>'+
       (goals||'<span class="kc-goal none">No savings goal yet</span>')+'</button>';
@@ -634,10 +643,10 @@ function kidHTML(k){
   var jobs=S.jobs.filter(function(j){return j.kid===id;}).sort(function(a,c){return (c.ts||0)-(a.ts||0);});
   var pays=S.payouts.filter(function(j){return j.kid===id;}).sort(function(a,c){return (c.ts||0)-(a.ts||0);});
   var tro=trophies(id),goalHTML=goals.map(function(g){
-    var p=g.cents>0?Math.min(1,b/g.cents):0,sc=scene(g.theme),done=p>=1;
+    var sv=saved(g),p=g.cents>0?Math.min(1,sv/g.cents):0,sc=scene(g.theme),done=p>=1;
     return '<section class="card goal"><div class="goal-head">'+photoTag(g,'Picture of '+g.title,'prize')+'<div class="gh-t"><div class="eyebrow">'+esc(k.name)+' is saving for</div><h2>'+esc(g.title)+'</h2>'+sleepsTag(g)+'</div><button class="btn small" data-act="edit-goal" data-id="'+esc(g.id)+'">Edit</button></div>'+
       '<div class="scene-wrap" data-scene="'+esc(g.theme)+'" data-p="'+p+'" data-key="'+esc(g.id)+'"></div>'+
-      '<div class="goal-nums"><b>'+fmt(Math.min(b,g.cents))+' of '+fmt(g.cents)+'</b><span>'+(done?'All the way full!':fmt(g.cents-b)+' to go')+'</span></div>'+
+      '<div class="goal-nums"><b>'+fmt(Math.min(sv,g.cents))+' of '+fmt(g.cents)+'</b><span>'+(done?'All the way full!':fmt(g.cents-sv)+' to go')+'</span></div>'+
       '<span class="bar big"><i style="width:'+Math.round(p*100)+'%"></i></span>'+
       (done?'<button class="btn go" data-act="go-goal" data-id="'+esc(g.id)+'">'+esc(sc.go)+'</button>':'')+'</section>';
   }).join('');
@@ -653,7 +662,7 @@ function kidHTML(k){
   }).join('')+'</ul></div>':'';
   return '<header class="top"><button class="icon-btn" data-act="home" aria-label="Back to everyone">←</button><span class="ava" style="width:56px;height:56px;font-size:30px;background:'+color(k)+'">'+esc(k.avatar||'🚀')+'</span><h1>'+esc(k.name)+'</h1><button class="icon-btn" data-act="edit-kid" data-id="'+esc(id)+'" aria-label="Edit '+esc(k.name)+'">✎</button>'+muteBtn()+'</header>'+
     (S.note?'<div class="note">'+esc(S.note)+'</div>':'')+
-    '<section class="card hero" style="--kc:'+color(k)+'"><div class="lbl">'+esc(k.name)+' has</div><div class="bal">'+fmt(b)+'</div>'+coinPile(b)+(b>0?'<div class="key">Gold coin = $1 · Silver coin = 25¢'+(b>=2000?' · Green bag = $10':'')+'</div>':'')+'</section>'+
+    '<section class="card hero" style="--kc:'+color(k)+'"><div class="lbl">'+esc(k.name)+' has</div><div class="bal">'+fmt(b)+'</div>'+coinPile(b)+(b>0?'<div class="key">Gold coin = $1 · Silver coin = 25¢'+(b>=2000?' · Green bag = $10':'')+'</div>':'')+(goals.length&&b>0?'<div class="key">'+fmt(freeMoney(id))+' is not in a goal yet</div>':'')+'</section>'+
     goalHTML+
     '<div class="row"><button class="btn primary" data-act="add-work" data-id="'+esc(id)+'">Add finished work</button><button class="btn" data-act="payout" data-id="'+esc(id)+'">Pay out money</button></div>'+
     '<div class="sec"><h2>Jobs done</h2><span>'+jobs.length+(jobs.length===1?' job':' jobs')+' · '+fmt(tot)+' earned</span></div>'+wall+shelf+out;
@@ -684,12 +693,13 @@ function amtField(label,val){return '<div class="field"><label for="f-amt">'+esc
 
 function sheetWork(kid){
   var kids=sortedKids();if(!kids.length)return sheetKid();
-  F={kind:'work',kid:kid||(kids.length===1?kids[0].id:null),file:null};
-  openSheet(head('Add finished work')+kidChips(F.kid)+photoField('Proof photo','Show the finished job',null)+
+  F={kind:'work',kid:kid||(kids.length===1?kids[0].id:null),file:null};F.to=defaultTo(F.kid);
+  openSheet(head('Add finished work')+kidChips(F.kid)+'<div class="field" id="f-goals">'+goalChips(F.kid,F.to,'Which goal gets the money?')+'</div>'+photoField('Proof photo','Show the finished job',null)+
     '<div class="field"><label for="f-title">What was the job?</label><input id="f-title" type="text" maxlength="60" autocomplete="off" placeholder="Picked up toys"><div class="chips">'+JOB_IDEAS.map(function(t){return '<button class="chip" data-act="fill" data-to="f-title" data-val="'+esc(t)+'">'+esc(t)+'</button>';}).join('')+'</div></div>'+
     amtField('Money earned','')+'<div class="chips">'+[['25¢','0.25'],['50¢','0.50'],['$1','1.00'],['$2','2.00'],['$5','5.00']].map(function(a){return '<button class="chip big" data-act="fill" data-to="f-amt" data-val="'+a[1]+'">'+a[0]+'</button>';}).join('')+'</div>'+
     '<p class="err" id="f-err"></p><button class="btn primary" data-act="save-work" id="f-save">Save and drop the coins</button>');
 }
+function defaultTo(kid){var gs=kid?activeGoals(kid):[];return gs.length===0?'':gs.length===1?gs[0].id:null;}
 function sheetGoal(kid,goal){
   F={kind:'goal',kid:kid,goal:goal||null,theme:goal?goal.theme:'rocket',file:null};
   var k=kidById(kid)||{name:'them'};
@@ -703,11 +713,11 @@ function sheetGoal(kid,goal){
     (goal?'<button class="btn danger small" data-act="del-goal">Delete this goal</button>':''));
 }
 function sheetPayout(kid,goal){
-  var k=kidById(kid);if(!k)return;var b=balance(kid);
+  var k=kidById(kid);if(!k)return;var b=goal?saved(goal):freeMoney(kid);
   F={kind:'payout',kid:kid,goal:goal||null};
   var amt=goal?Math.min(goal.cents,b):b;
   openSheet(head(goal?'Pay out the goal':'Pay out money')+
-    '<p class="muted">'+esc(k.name)+' has '+fmt(b)+' in the bank.'+(goal?' The goal "'+esc(goal.title)+'" cost '+fmt(goal.cents)+'.':'')+'</p>'+
+    '<p class="muted">'+(goal?esc(k.name)+' saved '+fmt(b)+' for "'+esc(goal.title)+'". It cost '+fmt(goal.cents)+'.':esc(k.name)+' has '+fmt(b)+' that is not in a goal.')+'</p>'+
     amtField('How much are you paying out?',amt?(amt/100).toFixed(2):'')+
     '<div class="field"><label for="f-title">What is it for?</label><input id="f-title" type="text" maxlength="60" autocomplete="off" placeholder="Spent at the store" value="'+esc(goal?'Goal: '+goal.title:'')+'">'+(goal?'':'<div class="chips">'+['Spent at the store','Cash in the piggy bank','Bought a treat'].map(function(t){return '<button class="chip" data-act="fill" data-to="f-title" data-val="'+esc(t)+'">'+esc(t)+'</button>';}).join('')+'</div>')+'</div>'+
     '<p class="err" id="f-err"></p><button class="btn primary" data-act="save-payout" id="f-save">Record payout</button>'+(goal?'<button class="btn small" data-act="close-sheet">Not yet</button>':''));
@@ -723,11 +733,14 @@ function sheetKid(kid){
 }
 function sheetJob(id){
   var j=S.jobs.find(function(x){return x.id===id;});if(!j)return;var k=kidById(j.kid);
-  F={kind:'job',job:j};
+  var cur=activeGoals(j.kid).some(function(g){return g.id===j.goalId;})?j.goalId:'',held=!cur&&j.goalId&&S.goals.some(function(g){return g.id===j.goalId;});
+  F={kind:'job',job:j,to:cur};
   openSheet(head(j.title||'Job')+(photoTag(j,'Photo of '+j.title,'big-photo')||'')+
     '<div class="detail-amt">+'+fmt(j.cents)+'</div><p class="muted">'+esc(k?k.name:'')+' · '+esc(day(j.ts))+'</p>'+
+    (held?'':'<div class="field">'+goalChips(j.kid,cur,'This money counts toward')+'</div>')+
     '<button class="btn danger small" data-act="del-job">Delete this job and take the money back</button>');
 }
+function moveJob(to){var j=F.job;if(!j)return;var u=bare(j);if(to)u.goalId=to;else delete u.goalId;store.put('jobs',j.id,u).then(function(){F.job=Object.assign({id:j.id},u);},saveFail);}
 function sheetConfirm(msg,yes,fn){F={kind:'confirm',fn:fn};openSheet(head('Are you sure?')+'<p class="muted">'+esc(msg)+'</p><div class="row"><button class="btn danger" data-act="confirm-yes">'+esc(yes)+'</button><button class="btn" data-act="close-sheet">Keep it</button></div>');}
 function err(m){var e=$('#f-err');if(e)e.textContent=m||'';}
 function busy(on,label){var b=$('#f-save');if(!b)return;if(on){b.dataset.t=b.textContent;b.textContent=label||'Saving…';b.disabled=true;}else{b.textContent=b.dataset.t||b.textContent;b.disabled=false;}}
@@ -738,9 +751,10 @@ function saveWork(){
   if(!F.kid)return err('Tap who did the work.');
   if(cents<=0)return err('Type how much money they earned.');
   if(cents>100000)return err('That is more than $1,000. Check the amount.');
-  var kid=F.kid,file=F.file;err('');busy(true,file?'Saving the photo…':'Saving…');
+  if(F.to==null)return err('Tap which goal gets the money.');
+  var kid=F.kid,file=F.file,to=F.to;err('');busy(true,file?'Saving the photo…':'Saving…');
   (file?savePhoto(file).catch(function(){toast("The photo couldn't be read, so the job was saved without it.");return {};}):Promise.resolve({})).then(function(ph){
-    var row=Object.assign({kid:kid,title:title.slice(0,60),cents:cents,ts:Date.now()},ph);
+    var row=Object.assign({kid:kid,title:title.slice(0,60),cents:cents,ts:Date.now()},ph);if(to)row.goalId=to;
     return store.put('jobs',uid(),row);
   }).then(function(){closeSheet();if(!(S.view.name==='kid'&&S.view.kid===kid))go({name:'kid',kid:kid});},function(e){busy(false);saveFail(e);});
 }
@@ -759,9 +773,9 @@ function saveGoal(){
   }).then(closeSheet,function(e){busy(false);saveFail(e);});
 }
 function savePayout(){
-  var cents=parseCents(val('f-amt')),kid=F.kid,g=F.goal,k=kidById(kid),b=balance(kid);
+  var cents=parseCents(val('f-amt')),kid=F.kid,g=F.goal,k=kidById(kid),b=Math.min(balance(kid),g?saved(g):freeMoney(kid));
   if(cents<=0)return err('Type how much you are paying out.');
-  if(cents>b)return err((k?k.name:'They')+' only has '+fmt(b)+'.');
+  if(cents>b)return err(g?'This goal only holds '+fmt(b)+'.':(k?k.name:'They')+' only has '+fmt(b)+' outside of goals.');
   err('');busy(true);
   var row={kid:kid,cents:cents,note:(val('f-title')||'Payout').slice(0,60),ts:Date.now()},ops=[{col:'payouts',id:uid(),data:row}];
   if(g){row.goalId=g.id;var u=bare(g);u.paid=true;ops.push({col:'goals',id:g.id,data:u});}
@@ -818,7 +832,9 @@ var ACT={
   'job':function(d){sheetJob(d.id);},
   'close-sheet':closeSheet,
   'party-close':closeParty,
-  'pick':function(d,b){F[d.group]=d.val;b.parentNode.querySelectorAll('[data-group="'+d.group+'"]').forEach(function(x){x.setAttribute('aria-pressed',x===b);});if(d.group==='theme'){var bd=document.getElementById('f-bday');if(bd)bd.hidden=d.val!=='birthday';}err('');},
+  'pick':function(d,b){F[d.group]=d.val;b.parentNode.querySelectorAll('[data-group="'+d.group+'"]').forEach(function(x){x.setAttribute('aria-pressed',x===b);});if(d.group==='kid'&&F.kind==='work'){F.to=defaultTo(d.val);var fg=document.getElementById('f-goals');if(fg)fg.innerHTML=goalChips(d.val,F.to,'Which goal gets the money?');}
+    if(d.group==='to'&&F.kind==='job')moveJob(d.val);
+    if(d.group==='theme'){var bd=document.getElementById('f-bday');if(bd)bd.hidden=d.val!=='birthday';}err('');},
   'fill':function(d){var e=document.getElementById(d.to);if(e){e.value=d.val;err('');}},
   'save-work':saveWork,'save-goal':saveGoal,'save-payout':savePayout,'save-kid':saveKid,
   'del-goal':function(){var g=F.goal;if(!g)return;sheetConfirm('Delete the goal "'+g.title+'"? The money stays in the bank.','Delete goal',function(){dropPhoto(g);store.del('goals',g.id).then(closeSheet,saveFail);});},
