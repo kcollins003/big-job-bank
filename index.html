@@ -304,7 +304,7 @@ function sum(a){var t=0;for(var i=0;i<a.length;i++)t+=(+a[i].cents||0);return t;
 function earned(k){return sum(S.jobs.filter(function(j){return j.kid===k;}));}
 function paidOut(k){return sum(S.payouts.filter(function(j){return j.kid===k;}));}
 function balance(k){return Math.max(0,earned(k)-paidOut(k));}
-function activeGoal(k){return S.goals.filter(function(g){return g.kid===k&&g.status==='active';}).sort(function(a,b){return (a.created||0)-(b.created||0);})[0]||null;}
+function activeGoals(k){return S.goals.filter(function(g){return g.kid===k&&g.status==='active';}).sort(function(a,b){return (a.created||0)-(b.created||0);});}
 function trophies(k){return S.goals.filter(function(g){return g.kid===k&&g.status==='won';}).sort(function(a,b){return (b.wonTs||0)-(a.wonTs||0);});}
 function kidById(id){return S.kids.find(function(k){return k.id===id;})||null;}
 function sortedKids(){return S.kids.slice().sort(function(a,b){return (a.order||0)-(b.order||0)||String(a.name).localeCompare(String(b.name));});}
@@ -616,11 +616,10 @@ function photoTag(r,alt,cls){var s=imgSrc(r);return s?'<img'+(cls?' class="'+cls
 
 function homeHTML(){
   var kids=sortedKids(),cards=kids.map(function(k){
-    var b=balance(k.id),g=activeGoal(k.id),p=g&&g.cents>0?Math.min(1,b/g.cents):0;
+    var b=balance(k.id),goals=activeGoals(k.id).map(function(g){var p=g.cents>0?Math.min(1,b/g.cents):0;return '<span class="kc-goal"><span class="mini" data-scene="'+esc(g.theme)+'" data-p="'+p+'" data-mini="1"></span><span class="kc-gt"><b>'+esc(g.title)+'</b><span class="bar"><i style="width:'+Math.round(p*100)+'%"></i></span><small>'+(p>=1?'Goal reached. Tap to celebrate!':fmt(g.cents-b)+' to go')+'</small></span></span>';}).join('');
     return '<button class="kidcard" data-act="open-kid" data-id="'+esc(k.id)+'" style="--kc:'+color(k)+'">'+
       '<span class="ava">'+esc(k.avatar||'🚀')+'</span><span class="kc-name">'+esc(k.name)+'</span><span class="kc-bal">'+fmt(b)+'</span>'+
-      (g?'<span class="kc-goal"><span class="mini" data-scene="'+esc(g.theme)+'" data-p="'+p+'" data-mini="1"></span><span class="kc-gt"><b>'+esc(g.title)+'</b><span class="bar"><i style="width:'+Math.round(p*100)+'%"></i></span><small>'+(p>=1?'Goal reached. Tap to celebrate!':fmt(g.cents-b)+' to go')+'</small></span></span>'
-        :'<span class="kc-goal none">No savings goal yet</span>')+'</button>';
+      (goals||'<span class="kc-goal none">No savings goal yet</span>')+'</button>';
   }).join('');
   return '<header class="top"><span class="logo" aria-hidden="true">$</span><h1>Big Job Bank<small>Do the work. Earn the coins. Launch the rocket.</small></h1>'+muteBtn()+'</header>'+
     (S.note?'<div class="note">'+esc(S.note)+'</div>':'')+
@@ -631,20 +630,18 @@ function homeHTML(){
 function muteBtn(){return '<button class="icon-btn" data-act="mute" aria-label="'+(snd.on?'Turn sound off':'Turn sound on')+'">'+(snd.on?'🔊':'🔇')+'</button>';}
 
 function kidHTML(k){
-  var id=k.id,b=balance(id),g=activeGoal(id),tot=earned(id);
+  var id=k.id,b=balance(id),goals=activeGoals(id),tot=earned(id);
   var jobs=S.jobs.filter(function(j){return j.kid===id;}).sort(function(a,c){return (c.ts||0)-(a.ts||0);});
   var pays=S.payouts.filter(function(j){return j.kid===id;}).sort(function(a,c){return (c.ts||0)-(a.ts||0);});
-  var tro=trophies(id),goalHTML;
-  if(g){
+  var tro=trophies(id),goalHTML=goals.map(function(g){
     var p=g.cents>0?Math.min(1,b/g.cents):0,sc=scene(g.theme),done=p>=1;
-    goalHTML='<section class="card goal"><div class="goal-head">'+photoTag(g,'Picture of '+g.title,'prize')+'<div class="gh-t"><div class="eyebrow">'+esc(k.name)+' is saving for</div><h2>'+esc(g.title)+'</h2>'+sleepsTag(g)+'</div><button class="btn small" data-act="edit-goal" data-id="'+esc(g.id)+'">Edit</button></div>'+
+    return '<section class="card goal"><div class="goal-head">'+photoTag(g,'Picture of '+g.title,'prize')+'<div class="gh-t"><div class="eyebrow">'+esc(k.name)+' is saving for</div><h2>'+esc(g.title)+'</h2>'+sleepsTag(g)+'</div><button class="btn small" data-act="edit-goal" data-id="'+esc(g.id)+'">Edit</button></div>'+
       '<div class="scene-wrap" data-scene="'+esc(g.theme)+'" data-p="'+p+'" data-key="'+esc(g.id)+'"></div>'+
       '<div class="goal-nums"><b>'+fmt(Math.min(b,g.cents))+' of '+fmt(g.cents)+'</b><span>'+(done?'All the way full!':fmt(g.cents-b)+' to go')+'</span></div>'+
       '<span class="bar big"><i style="width:'+Math.round(p*100)+'%"></i></span>'+
       (done?'<button class="btn go" data-act="go-goal" data-id="'+esc(g.id)+'">'+esc(sc.go)+'</button>':'')+'</section>';
-  }else{
-    goalHTML='<section class="card goal goal-empty"><h2>What is '+esc(k.name)+' saving for?</h2><p>Pick a prize and a fun way to watch it fill up.</p><button class="btn primary" data-act="new-goal" data-id="'+esc(id)+'">Pick a goal</button></section>';
-  }
+  }).join('');
+  goalHTML+=goals.length?'<div class="row"><button class="btn" data-act="new-goal" data-id="'+esc(id)+'">Add another goal</button></div>':'<section class="card goal goal-empty"><h2>What is '+esc(k.name)+' saving for?</h2><p>Pick a prize and a fun way to watch it fill up.</p><button class="btn primary" data-act="new-goal" data-id="'+esc(id)+'">Pick a goal</button></section>';
   var wall=jobs.length?'<div class="wall">'+jobs.map(function(j){
     return '<button class="work" data-act="job" data-id="'+esc(j.id)+'"><span class="ph">'+(photoTag(j,'Photo of '+j.title)||'⭐')+'</span><span class="price">+'+fmt(j.cents)+'</span><span class="wt">'+esc(j.title)+'</span><small>'+esc(day(j.ts))+'</small></button>';
   }).join('')+'</div>':'<div class="empty">No finished jobs yet. Tap "Add finished work" after the first one.</div>';
